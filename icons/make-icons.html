@@ -1,0 +1,107 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Law Made Simple Icon Generator</title>
+</head>
+<body style="font-family:Arial;text-align:center;background:#10243e;color:white;padding:30px">
+
+<h2>LAW MADE SIMPLE</h2>
+<p>App Icon Generator</p>
+
+<canvas id="icon" width="512" height="512" style="width:250px;height:250px;border-radius:30px"></canvas>
+
+<br><br>
+<button onclick="downloadIcon(192)">Download 192 × 192 Icon</button>
+<button onclick="downloadIcon(512)">Download 512 × 512 Icon</button>
+
+<script>
+function drawIcon(size) {
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+
+    const ctx = canvas.getContext("2d");
+    const s = size / 512;
+
+    ctx.scale(s, s);
+
+    ctx.fillStyle = "#10243e";
+    ctx.fillRect(0, 0, 512, 512);
+
+    ctx.strokeStyle = "#c69a48";
+    ctx.fillStyle = "#c69a48";
+    ctx.lineWidth = 12;
+    ctx.lineCap = "round";
+
+    // Legal scales support
+    ctx.beginPath();
+    ctx.moveTo(256, 85);
+    ctx.lineTo(256, 290);
+    ctx.stroke();
+
+    // Top bar
+    ctx.beginPath();
+    ctx.moveTo(155, 145);
+    ctx.lineTo(357, 145);
+    ctx.stroke();
+
+    // Left scale
+    ctx.beginPath();
+    ctx.moveTo(175, 145);
+    ctx.lineTo(135, 225);
+    ctx.moveTo(175, 145);
+    ctx.lineTo(215, 225);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(175, 225, 42, 0, Math.PI);
+    ctx.fill();
+
+    // Right scale
+    ctx.beginPath();
+    ctx.moveTo(337, 145);
+    ctx.lineTo(297, 225);
+    ctx.moveTo(337, 145);
+    ctx.lineTo(377, 225);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(337, 225, 42, 0, Math.PI);
+    ctx.fill();
+
+    // Base
+    ctx.beginPath();
+    ctx.moveTo(190, 300);
+    ctx.lineTo(322, 300);
+    ctx.moveTo(215, 320);
+    ctx.lineTo(297, 320);
+    ctx.stroke();
+
+    // Text
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 42px Arial";
+    ctx.fillText("LAW MADE", 256, 390);
+
+    ctx.fillStyle = "#c69a48";
+    ctx.font = "bold 48px Arial";
+    ctx.fillText("SIMPLE", 256, 445);
+
+    return canvas;
+}
+
+function downloadIcon(size) {
+    const canvas = drawIcon(size);
+    const link = document.createElement("a");
+    link.download = "icon-" + size + ".png";
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+}
+
+document.getElementById("icon").replaceWith(drawIcon(512));
+</script>
+
+</body>
+</html>
