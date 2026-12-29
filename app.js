@@ -1,5 +1,40 @@
-"use strict";
+/* ==========================================
+   LAW MADE SIMPLE - SUPABASE CONNECTION
+   ========================================== */
 
+const SUPABASE_URL = "https://qshvkqbsedexrrihhsli.supabase.co";
+
+const SUPABASE_KEY = "sb_publishable_9mw3cupQn8HwdaRRvvbRDg_FbxYbpe0";
+
+const supabaseScript = document.createElement("script");
+supabaseScript.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+
+document.head.appendChild(supabaseScript);
+
+let lawSupabase = null;
+
+const lawSupabaseReady = new Promise((resolve, reject) => {
+    const supabaseScript = document.createElement("script");
+
+    supabaseScript.src =
+        "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+
+    supabaseScript.onload = function () {
+        lawSupabase = window.supabase.createClient(
+            SUPABASE_URL,
+            SUPABASE_KEY
+        );
+
+        resolve(lawSupabase);
+    };
+
+    supabaseScript.onerror = function () {
+        reject(new Error("Supabase failed to load."));
+    };
+
+    document.head.appendChild(supabaseScript);
+});
+"use strict";
 /* ============================================================
    LAW MADE SIMPLE — COMPLETE REBUILD
    Kenyan Law Student Study Application
@@ -9,7 +44,42 @@
 (function LAWMADEsimple() {
     if (window.LAW_MADE_SIMPLE_REBUILT) return;
     window.LAW_MADE_SIMPLE_REBUILT = true;
+/* ==========================================
+   LAW MADE SIMPLE - SUPABASE AUTHENTICATION
+   ========================================== */
 
+async function lawSupabaseLogin(email, password) {
+    if (!lawSupabase) {
+        throw new Error("Supabase is still loading. Please wait.");
+    }
+
+    const { data, error } = await lawSupabase.auth.signInWithPassword({
+        email: email,
+        password: password
+    });
+
+    if (error) throw error;
+
+    return data;
+}
+
+async function lawSupabaseLogout() {
+    if (!lawSupabase) return;
+
+    const { error } = await lawSupabase.auth.signOut();
+
+    if (error) throw error;
+}
+
+async function lawSupabaseCurrentUser() {
+    if (!lawSupabase) return null;
+
+    const { data, error } = await lawSupabase.auth.getUser();
+
+    if (error) return null;
+
+    return data.user;
+}
     /* ========================================================
        1. STORAGE — PRESERVE EXISTING APP DATA
        ======================================================== */
@@ -2504,43 +2574,161 @@ function renderCases() {
         });
     }
 
-    function savePersonalPDF(file) {
-        const record = {
-            id: makeId("pdf"),
-            name: file.name,
-            size: file.size,
-            type: "application/pdf",
-            addedAt: Date.now(),
-            dateAdded: Date.now(),
-            blob: file,
-            file: file
-        };
+   async function savePersonalPDF(file) {
+    await lawSupabaseReady;
 
-        return personalPDFTransaction("readwrite", (store, resolve, reject) => {
+    if (!lawSupabase) {
+        throw new Error("Supabase connection is unavailable.");
+    }
+
+    // Check whether the user is signed in
+    let { data: sessionData, error: sessionError } =
+        await lawSupabase.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    // Sign in if no session exists
+    if (!sessionData.session) {
+        const email = prompt("Enter your LAW MADE SIMPLE account email:");
+
+        if (!email) {
+            throw new Error("Login cancelled.");
+        }
+
+        const password = prompt("Enter your account password:");
+
+        if (!password) {
+            throw new Error("Login cancelled.");
+        }
+
+        const { data, error } =
+            await lawSupabase.auth.signInWithPassword({
+                email: email,
+                password: password
+            });
+
+        if (error) throw error;
+
+        sessionData = { session: data.session };
+    }
+
+    const user = sessionData.session.user;
+
+    const id = makeId("pdf");
+
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+
+    const filePath = user.id + "/" + id + "-" + safeName;
+
+    // Upload PDF to Supabase Storage
+    const { error: uploadError } =
+        await lawSupabase.storage
+            .from("law-pdfs")
+            .upload(filePath, file, {
+                contentType: "application/pdf",
+                upsert: false
+            });
+
+    if (uploadError) throw uploadError;
+
+    // Save PDF details in the database
+    const { error: databaseError } =
+    await lawSupabase
+        .from("law_pdfs")
+        .insert({
+            user_id: user.id,
+            file_name: file.name,
+            file_path: filePath
+        });
+
+
+    if (databaseError) {
+        await lawSupabase.storage
+            .from("law-pdfs")
+            .remove([filePath]);
+
+        throw databaseError;
+    }
+
+    // Preserve the local copy for the existing reader
+    const record = {
+        id: id,
+        name: file.name,
+        size: file.size,
+        type: "application/pdf",
+        addedAt: Date.now(),
+        dateAdded: Date.now(),
+        blob: file,
+        file: file,
+        filePath: filePath
+    };
+
+    return personalPDFTransaction(
+        "readwrite",
+        (store, resolve, reject) => {
             const request = store.put(record);
+
             request.onsuccess = () => resolve(record);
             request.onerror = () => reject(request.error);
+        }
+    );
+}
+
+async function getPersonalPDFs() {
+    await lawSupabaseReady;
+
+    const { data: sessionData, error: sessionError } =
+        await lawSupabase.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    if (!sessionData.session) {
+        return personalPDFTransaction(
+            "readonly",
+            (store, resolve, reject) => {
+                const request = store.getAll();
+                request.onsuccess = () => resolve(request.result || []);
+                request.onerror = () => reject(request.error);
+            }
+        );
+    }
+
+    const { data: cloudPDFs, error } =
+        await lawSupabase
+            .from("law_pdfs")
+            .select("*")
+            .order("uploaded_at", { ascending: false });
+
+    if (error) throw error;
+
+    const records = [];
+
+    for (const pdf of cloudPDFs || []) {
+        const { data: fileData, error: downloadError } =
+            await lawSupabase.storage
+                .from("law-pdfs")
+                .download(pdf.file_path);
+
+        if (downloadError) {
+            console.error("PDF download error:", downloadError);
+            continue;
+        }
+
+        records.push({
+            id: pdf.id,
+            name: pdf.file_name,
+            size: fileData.size,
+            type: "application/pdf",
+            addedAt: new Date(pdf.uploaded_at).getTime(),
+            dateAdded: new Date(pdf.uploaded_at).getTime(),
+            blob: fileData,
+            file: fileData,
+            filePath: pdf.file_path
         });
     }
 
-    function getPersonalPDFs() {
-        return personalPDFTransaction("readonly", (store, resolve, reject) => {
-            const request = store.getAll();
-
-            request.onsuccess = function () {
-                const records = request.result || [];
-
-                records.sort((a, b) =>
-                    Number(b.addedAt || b.dateAdded || 0) -
-                    Number(a.addedAt || a.dateAdded || 0)
-                );
-
-                resolve(records);
-            };
-
-            request.onerror = () => reject(request.error);
-        });
-    }
+    return records;
+}
 
     function getPersonalPDF(id) {
         return personalPDFTransaction("readonly", (store, resolve, reject) => {
